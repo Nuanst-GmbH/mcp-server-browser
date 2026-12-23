@@ -415,7 +415,7 @@ async function runOnEngine(run: (engine: Engine) => Promise<ToolResult>): Promis
 // Server
 // ---------------------------------------------------------------------------
 
-const server = new McpServer({ name: "browser-tool", version: "0.5.1" });
+const server = new McpServer({ name: "browser-tool", version: "0.6.0" });
 
 server.registerTool(
   "open_url",

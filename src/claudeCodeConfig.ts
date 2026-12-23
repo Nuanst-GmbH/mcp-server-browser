@@ -103,5 +103,7 @@ function serverScript(entry: Record<string, unknown>): string | undefined {
 function isOurServer(entry: unknown): entry is Record<string, unknown> {
   if (!isRecord(entry)) return false;
   const script = serverScript(entry);
-  return script !== undefined && script.includes("mcp-server-browser") && script.endsWith("/dist/server.js");
+  if (script === undefined) return false;
+  if (script.endsWith("/.mcp-server-browser/launch.js")) return true;
+  return script.includes("mcp-server-browser") && script.endsWith("/dist/server.js");
 }

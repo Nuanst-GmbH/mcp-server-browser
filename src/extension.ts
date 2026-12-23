@@ -13,6 +13,7 @@ import {
   saveClaudeUserConfig,
   type StdioServerEntry,
 } from "./claudeCodeConfig.js";
+import { ensureClaudeLauncher, extensionServerPath, launcherScriptPath } from "./claudeLauncher.js";
 import { isDeadCdpSessionMessage } from "./cdpSession.js";
 import { BUG_REPORT_URL, buildDiagnostics, reportIssueUrl } from "./issueReport.js";
 import {
@@ -725,8 +726,14 @@ function extensionError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function browserToolEntry(extensionPath: string): StdioServerEntry {
-  return { command: "node", args: [path.join(extensionPath, "dist", "server.js")] };
+function browserToolEntry(home: string): StdioServerEntry {
+  return { command: "node", args: [launcherScriptPath(home)] };
+}
+
+async function refreshClaudeLauncher(extensionPath: string): Promise<string> {
+  const home = os.homedir();
+  await ensureClaudeLauncher(home, extensionServerPath(extensionPath));
+  return home;
 }
 
 function installedNodeMajor(): Promise<number | undefined> {
@@ -743,7 +750,7 @@ async function addBrowserToolToClaudeCode(extensionPath: string): Promise<string
   if (major === undefined || major < 20) {
     return "Node.js 20 or newer must be on PATH before Claude Code can start browser-tool.";
   }
-  const home = os.homedir();
+  const home = await refreshClaudeLauncher(extensionPath);
   let current: unknown;
   try {
     current = await readClaudeUserConfig(home);
@@ -753,7 +760,7 @@ async function addBrowserToolToClaudeCode(extensionPath: string): Promise<string
     }
     throw error;
   }
-  const edit = editClaudeUserConfig(current, browserToolEntry(extensionPath));
+  const edit = editClaudeUserConfig(current, browserToolEntry(home));
   if (edit.status === "invalid") {
     return "Claude Code's user config (~/.claude.json) is not a JSON object, so browser-tool was not added.";
   }
@@ -799,7 +806,13 @@ function registerVsCodeMcpServer(context: vscode.ExtensionContext, out: vscode.O
 }
 
 async function offerClaudeCode(context: vscode.ExtensionContext, out: vscode.OutputChannel): Promise<void> {
-  const home = os.homedir();
+  let home: string;
+  try {
+    home = await refreshClaudeLauncher(context.extensionPath);
+  } catch (error) {
+    out.appendLine(`Claude Code launcher was not updated: ${extensionError(error)}`);
+    return;
+  }
   let current: unknown;
   try {
     current = await readClaudeUserConfig(home);
@@ -807,11 +820,11 @@ async function offerClaudeCode(context: vscode.ExtensionContext, out: vscode.Out
     out.appendLine(`Claude Code config was not updated: ${extensionError(error)}`);
     return;
   }
-  const edit = editClaudeUserConfig(current, browserToolEntry(context.extensionPath));
+  const edit = editClaudeUserConfig(current, browserToolEntry(home));
   if (edit.status === "refreshed") {
     try {
       await saveClaudeUserConfig(home, edit.config);
-      out.appendLine("Updated the browser-tool path in Claude Code.");
+      out.appendLine("Updated the browser-tool launcher path in Claude Code.");
     } catch (error) {
       out.appendLine(`Claude Code config was not updated: ${extensionError(error)}`);
     }

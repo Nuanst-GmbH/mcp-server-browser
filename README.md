@@ -25,8 +25,12 @@ registers the `browser-tool` MCP server with VS Code (1.104 or newer).
 Claude Code keeps its own MCP list. The first time the extension starts, it offers to add
 `browser-tool` there. You can do the same later from the Command Palette:
 **Browser Tool: Add browser-tool to Claude Code**. That writes your user config
-(`~/.claude.json`) and needs Node.js 20 or newer on `PATH`. Start a new Claude Code chat
-afterward. A project-local server with the same name takes precedence over this user entry.
+(`~/.claude.json`) so `browser-tool` runs `node ~/.mcp-server-browser/launch.js`. The
+launcher reads `~/.mcp-server-browser/current.json` and loads this install's
+`dist/server.js`. Each startup refreshes that pointer, so an extension upgrade does not
+leave Claude Code on a deleted version folder. Node.js 20 or newer must be on `PATH`.
+Start a new Claude Code chat afterward. A project-local server with the same name takes
+precedence over this user entry.
 
 <details>
 <summary><b>Manual installation / use outside VS Code</b></summary>
@@ -200,6 +204,7 @@ read `#count`, and screenshot it."*
 | `src/browser.ts` | The headless "twin": one browser/context/page for the session |
 | `src/bridge.ts` | Named-pipe bridge: path + fire-and-forget client used by the MCP server |
 | `src/extension.ts` | Extension host: opens/navigates the integrated browser tab when `browserTool.browserTab` is on |
+| `src/claudeLauncher.ts` | Stable Claude launcher under `~/.mcp-server-browser`, plus the `current.json` pointer |
 | `src/issueReport.ts` | Report Issue draft: versions, window type, browser-tab setting. No `vscode` import |
 | `src/vscode.proposed.browser.d.ts` | Copy of the proposed `browser` API typings (typecheck only) |
 | `scripts/e2e.mjs` | Raw JSON-RPC smoke test over stdio |

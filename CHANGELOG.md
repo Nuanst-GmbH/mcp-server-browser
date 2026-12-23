@@ -4,6 +4,12 @@ All notable changes to the **MCP Server: Browser** extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Claude Code keeps a stable `browser-tool` launcher at `~/.mcp-server-browser/launch.js`. Startup writes the current install path to `~/.mcp-server-browser/current.json`, so an extension upgrade no longer leaves Claude Code on a deleted version folder.
+
 ## [0.5.1] - 2026-11-10
 
 ### Fixed

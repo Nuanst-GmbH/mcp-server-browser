@@ -50,7 +50,7 @@ export function extensionServerPath(extensionPath: string): string {
   return path.join(extensionPath, "dist", "server.js");
 }
 
-export async function ensureClaudeLauncher(home: string, serverScript: string): Promise<string> {
+export async function ensureLauncher(home: string, serverScript: string): Promise<string> {
   const dir = launcherDir(home);
   await fs.mkdir(dir, { recursive: true });
   const script = launcherScriptPath(home);
@@ -59,6 +59,8 @@ export async function ensureClaudeLauncher(home: string, serverScript: string): 
   await writeFileAtomic(launcherPointerPath(home), pointer);
   return script;
 }
+
+export const ensureClaudeLauncher = ensureLauncher;
 
 async function writeFileAtomic(file: string, contents: string): Promise<void> {
   const existing = await readOptional(file);

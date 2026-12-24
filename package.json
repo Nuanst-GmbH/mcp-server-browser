@@ -2,7 +2,7 @@
   "name": "mcp-server-browser",
   "displayName": "MCP Server: Browser",
   "description": "MCP browser tools for AI agents: a headless Chromium opens pages and performs clicks, typing, JS evaluation, and screenshots.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "Nuanst-GmbH",
   "author": "Nuanst One GmbH",
   "license": "MIT",
@@ -56,6 +56,11 @@
       {
         "command": "browserTool.addToClaudeCode",
         "title": "Add browser-tool to Claude Code",
+        "category": "Browser Tool"
+      },
+      {
+        "command": "browserTool.addToCodingAgents",
+        "title": "Add browser-tool to coding agents",
         "category": "Browser Tool"
       },
       {

@@ -4,6 +4,16 @@ All notable changes to the **MCP Server: Browser** extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- **Browser Tool: Add browser-tool to coding agents** writes `browser-tool` into the user MCP config of installed apps: Claude Code, Pi, Codex, Cursor, GitHub Copilot CLI, Gemini CLI, and Windsurf. The first startup offers the same for apps that do not have it yet. In Cursor the extension also registers `browser-tool` for the current window. Orca picks the server up from those agent configs.
+
+### Fixed
+
+- Coding agents keep a stable `browser-tool` launcher at `~/.mcp-server-browser/launch.js`. Startup writes the current install path to `~/.mcp-server-browser/current.json`, so an extension upgrade no longer leaves those apps on a deleted version folder.
+
 ## [0.5.1] - 2026-11-10
 
 ### Fixed
@@ -123,6 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - E2E smoke test (`scripts/e2e.mjs`) driving the server over stdio against a
   local test page (`npm run testpage`).
 
+[0.6.0]: https://github.com/Nuanst-GmbH/mcp-server-browser/releases/tag/v0.6.0
 [0.5.1]: https://github.com/Nuanst-GmbH/mcp-server-browser/releases/tag/v0.5.1
 [0.5.0]: https://github.com/Nuanst-GmbH/mcp-server-browser/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Nuanst-GmbH/mcp-server-browser/releases/tag/v0.4.0

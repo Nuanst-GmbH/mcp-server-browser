@@ -5,14 +5,17 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hostPipePath } from "./bridge.js";
+import { nodeMajor, type StdioServerEntry } from "./claudeCodeConfig.js";
 import {
-  ClaudeConfigInvalid,
-  editClaudeUserConfig,
-  nodeMajor,
-  readClaudeUserConfig,
-  saveClaudeUserConfig,
-  type StdioServerEntry,
-} from "./claudeCodeConfig.js";
+  applyAgent,
+  applyInstalledAgents,
+  defaultAgentEnvironment,
+  detectInstalledAgents,
+  orcaIsInstalled,
+  summarizeApplyResults,
+} from "./codingAgents.js";
+import { ensureLauncher, extensionServerPath, launcherScriptPath } from "./claudeLauncher.js";
+import { readJsonConfig } from "./mcpJsonConfig.js";
 import { isDeadCdpSessionMessage } from "./cdpSession.js";
 import { BUG_REPORT_URL, buildDiagnostics, reportIssueUrl } from "./issueReport.js";
 import {
@@ -46,7 +49,7 @@ import {
 
 const SETTING = "browserTool.browserTab";
 const PROPOSAL_KEY = "enable-proposed-api";
-const CLAUDE_OFFER_DISMISSED = "browserTool.claudeCodeOfferDismissed";
+const AGENTS_OFFER_DISMISSED = "browserTool.codingAgentsOfferDismissed";
 const MCP_PROVIDER_ID = "browser-tool";
 const CDP_PING_TIMEOUT_MS = 1_000;
 const CDP_RECOVERY_COOLDOWN_MS = 10_000;
@@ -725,8 +728,14 @@ function extensionError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function browserToolEntry(extensionPath: string): StdioServerEntry {
-  return { command: "node", args: [path.join(extensionPath, "dist", "server.js")] };
+function browserToolEntry(home: string): StdioServerEntry {
+  return { command: "node", args: [launcherScriptPath(home)] };
+}
+
+async function refreshLauncher(extensionPath: string): Promise<string> {
+  const home = os.homedir();
+  await ensureLauncher(home, extensionServerPath(extensionPath));
+  return home;
 }
 
 function installedNodeMajor(): Promise<number | undefined> {
@@ -738,36 +747,29 @@ function installedNodeMajor(): Promise<number | undefined> {
   });
 }
 
-async function addBrowserToolToClaudeCode(extensionPath: string): Promise<string> {
+async function requireNode20(): Promise<string | undefined> {
   const major = await installedNodeMajor();
   if (major === undefined || major < 20) {
-    return "Node.js 20 or newer must be on PATH before Claude Code can start browser-tool.";
+    return "Node.js 20 or newer must be on PATH before a coding agent can start browser-tool.";
   }
-  const home = os.homedir();
-  let current: unknown;
-  try {
-    current = await readClaudeUserConfig(home);
-  } catch (error) {
-    if (error instanceof ClaudeConfigInvalid) {
-      return "Claude Code's user config (~/.claude.json) is not valid JSON, so browser-tool was not added.";
-    }
-    throw error;
-  }
-  const edit = editClaudeUserConfig(current, browserToolEntry(extensionPath));
-  if (edit.status === "invalid") {
-    return "Claude Code's user config (~/.claude.json) is not a JSON object, so browser-tool was not added.";
-  }
-  if (edit.status === "conflict") {
-    return "Claude Code already has an MCP server named browser-tool that points somewhere else. Remove that entry, then run this command again.";
-  }
-  if (edit.status === "unchanged") {
-    return "browser-tool is already in Claude Code. Start a new Claude Code chat to use it.";
-  }
-  await saveClaudeUserConfig(home, edit.config);
-  if (edit.status === "added") {
-    return "Added browser-tool to Claude Code. Start a new Claude Code chat to use it.";
-  }
-  return "Updated the browser-tool path in Claude Code. Start a new Claude Code chat to use it.";
+  return undefined;
+}
+
+async function addBrowserToolToClaudeCode(extensionPath: string): Promise<string> {
+  const missingNode = await requireNode20();
+  if (missingNode) return missingNode;
+  const home = await refreshLauncher(extensionPath);
+  const result = await applyAgent("claude", browserToolEntry(home), "add");
+  return summarizeApplyResults([result], false);
+}
+
+async function addBrowserToolToCodingAgents(extensionPath: string): Promise<string> {
+  const missingNode = await requireNode20();
+  if (missingNode) return missingNode;
+  const home = await refreshLauncher(extensionPath);
+  const ctx = defaultAgentEnvironment();
+  const results = await applyInstalledAgents(browserToolEntry(home), "add", ctx);
+  return summarizeApplyResults(results, await orcaIsInstalled(ctx));
 }
 
 function registerVsCodeMcpServer(context: vscode.ExtensionContext, out: vscode.OutputChannel): vscode.Disposable | undefined {
@@ -798,48 +800,113 @@ function registerVsCodeMcpServer(context: vscode.ExtensionContext, out: vscode.O
   }
 }
 
-async function offerClaudeCode(context: vscode.ExtensionContext, out: vscode.OutputChannel): Promise<void> {
-  const home = os.homedir();
-  let current: unknown;
-  try {
-    current = await readClaudeUserConfig(home);
-  } catch (error) {
-    out.appendLine(`Claude Code config was not updated: ${extensionError(error)}`);
-    return;
-  }
-  const edit = editClaudeUserConfig(current, browserToolEntry(context.extensionPath));
-  if (edit.status === "refreshed") {
-    try {
-      await saveClaudeUserConfig(home, edit.config);
-      out.appendLine("Updated the browser-tool path in Claude Code.");
-    } catch (error) {
-      out.appendLine(`Claude Code config was not updated: ${extensionError(error)}`);
+function cursorMcpApi():
+  | {
+      registerServer: (config: {
+        name: string;
+        server: { command: string; args: string[]; env: Record<string, string> };
+      }) => void;
     }
+  | undefined {
+  const cursor = (vscode as { cursor?: { mcp?: { registerServer?: unknown } } }).cursor;
+  if (!cursor?.mcp || typeof cursor.mcp.registerServer !== "function") return undefined;
+  return cursor.mcp as {
+    registerServer: (config: {
+      name: string;
+      server: { command: string; args: string[]; env: Record<string, string> };
+    }) => void;
+  };
+}
+
+async function cursorConfigHasBrowserTool(): Promise<boolean> {
+  try {
+    const config = await readJsonConfig(path.join(os.homedir(), ".cursor", "mcp.json"));
+    if (typeof config !== "object" || config === null || Array.isArray(config)) return false;
+    if (!("mcpServers" in config) || typeof config.mcpServers !== "object" || config.mcpServers === null) return false;
+    return "browser-tool" in config.mcpServers;
+  } catch {
+    return false;
+  }
+}
+
+async function registerCursorMcpServer(context: vscode.ExtensionContext, out: vscode.OutputChannel): Promise<void> {
+  const api = cursorMcpApi();
+  if (!api) return;
+  if (await cursorConfigHasBrowserTool()) {
+    out.appendLine("Cursor already lists browser-tool in mcp.json, so the extension did not register a second copy.");
     return;
   }
-  if (edit.status !== "added" || context.globalState.get<boolean>(CLAUDE_OFFER_DISMISSED)) return;
-  const major = await installedNodeMajor();
-  if (major === undefined || major < 20) {
-    out.appendLine("Skipped the Claude Code prompt because Node.js 20 or newer is not on PATH.");
+  try {
+    api.registerServer({
+      name: MCP_PROVIDER_ID,
+      server: {
+        command: process.execPath,
+        args: [context.asAbsolutePath(path.join("dist", "server.js"))],
+        env: {},
+      },
+    });
+    out.appendLine("Registered browser-tool with Cursor.");
+  } catch (error) {
+    out.appendLine(`MCP server was not registered with Cursor: ${extensionError(error)}`);
+  }
+}
+
+async function offerCodingAgents(context: vscode.ExtensionContext, out: vscode.OutputChannel): Promise<void> {
+  let home: string;
+  try {
+    home = await refreshLauncher(context.extensionPath);
+  } catch (error) {
+    out.appendLine(`Coding-agent launcher was not updated: ${extensionError(error)}`);
     return;
   }
+  const ctx = defaultAgentEnvironment();
+  const entry = browserToolEntry(home);
+  let refreshed: Awaited<ReturnType<typeof applyInstalledAgents>>;
+  try {
+    refreshed = await applyInstalledAgents(entry, "refresh", ctx);
+  } catch (error) {
+    out.appendLine(`Coding-agent configs were not updated: ${extensionError(error)}`);
+    return;
+  }
+  for (const result of refreshed) {
+    if (result.status === "refreshed") out.appendLine(`Updated the browser-tool launcher path in ${result.label}.`);
+    if (result.status === "invalid" || result.status === "conflict") {
+      out.appendLine(result.detail ?? `${result.label} config was not updated.`);
+    }
+  }
+
+  const installed = await detectInstalledAgents(ctx);
+  if (installed.length === 0) return;
+  const pending = refreshed.filter((result) => result.status === "skipped");
+  if (pending.length === 0) return;
+  if (context.globalState.get<boolean>(AGENTS_OFFER_DISMISSED)) return;
+  const missingNode = await requireNode20();
+  if (missingNode) {
+    out.appendLine("Skipped the coding-agent prompt because Node.js 20 or newer is not on PATH.");
+    return;
+  }
+  const labels = pending.map((result) => result.label);
   const choice = await vscode.window.showInformationMessage(
-    "Add browser-tool to Claude Code? This writes your user MCP config so new Claude Code chats can use it.",
+    `Add browser-tool to ${labels.join(", ")}? This writes each app's user MCP config so new chats can use it.`,
     { modal: true },
     "Add",
     "Not now",
   );
   if (choice === "Not now") {
-    await context.globalState.update(CLAUDE_OFFER_DISMISSED, true);
+    await context.globalState.update(AGENTS_OFFER_DISMISSED, true);
     return;
   }
   if (choice !== "Add") return;
   try {
-    const message = await addBrowserToolToClaudeCode(context.extensionPath);
+    const results = [];
+    for (const result of pending) {
+      results.push(await applyAgent(result.id, entry, "add", ctx));
+    }
+    const message = summarizeApplyResults(results, await orcaIsInstalled(ctx));
     out.appendLine(message);
     void vscode.window.showInformationMessage(message);
   } catch (error) {
-    out.appendLine(`Add to Claude Code failed: ${extensionError(error)}`);
+    out.appendLine(`Add to coding agents failed: ${extensionError(error)}`);
     void vscode.window.showErrorMessage(`MCP Server: Browser: ${extensionError(error)}`);
   }
 }
@@ -861,6 +928,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const mcp = registerVsCodeMcpServer(context, out);
   if (mcp) disposables.push(mcp);
+  void registerCursorMcpServer(context, out);
 
   const enable = (): Thenable<void> => enableProposal(extId, out);
   disposables.push(vscode.commands.registerCommand("browserTool.enableBrowserTabApi", enable));
@@ -873,6 +941,19 @@ export function activate(context: vscode.ExtensionContext): void {
       } catch (error) {
         const message = extensionError(error);
         out.appendLine(`Add to Claude Code failed: ${message}`);
+        void vscode.window.showErrorMessage(`MCP Server: Browser: ${message}`);
+      }
+    }),
+  );
+  disposables.push(
+    vscode.commands.registerCommand("browserTool.addToCodingAgents", async () => {
+      try {
+        const message = await addBrowserToolToCodingAgents(context.extensionPath);
+        out.appendLine(message);
+        void vscode.window.showInformationMessage(message);
+      } catch (error) {
+        const message = extensionError(error);
+        out.appendLine(`Add to coding agents failed: ${message}`);
         void vscode.window.showErrorMessage(`MCP Server: Browser: ${message}`);
       }
     }),
@@ -958,5 +1039,5 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   update();
-  void offerClaudeCode(context, out);
+  void offerCodingAgents(context, out);
 }

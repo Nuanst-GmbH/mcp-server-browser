@@ -24,6 +24,7 @@ function entry(script: string): StdioServerEntry {
 }
 
 const installed = "C:/Users/me/.vscode/extensions/nuanst-gmbh.mcp-server-browser-0.4.0/dist/server.js";
+const launcher = "C:/Users/me/.mcp-server-browser/launch.js";
 
 test("adds browser-tool when the config file is missing", () => {
   const result = editClaudeUserConfig(undefined, entry(installed));
@@ -66,8 +67,7 @@ test("returns unchanged when the installed script path already matches", () => {
   assert.deepEqual(result, { status: "unchanged" });
 });
 
-test("updates the script path and keeps env when the extension folder changes", () => {
-  const updated = "C:/Users/me/.vscode/extensions/nuanst-gmbh.mcp-server-browser-0.5.0/dist/server.js";
+test("rewrites a version-pinned install path to the stable launcher and keeps env", () => {
   const result = editClaudeUserConfig(
     {
       mcpServers: {
@@ -78,7 +78,7 @@ test("updates the script path and keeps env when the extension folder changes", 
         },
       },
     },
-    entry(updated),
+    entry(launcher),
   );
   assert.deepEqual(result, {
     status: "refreshed",
@@ -86,12 +86,27 @@ test("updates the script path and keeps env when the extension folder changes", 
       mcpServers: {
         "browser-tool": {
           command: "node",
-          args: [updated],
+          args: [launcher],
           env: { BROWSER_TOOL_CHANNEL: "chrome" },
         },
       },
     },
   });
+});
+
+test("returns unchanged when Claude already points at the stable launcher", () => {
+  const result = editClaudeUserConfig(
+    {
+      mcpServers: {
+        "browser-tool": {
+          command: "node",
+          args: ["C:\\Users\\me\\.mcp-server-browser\\launch.js"],
+        },
+      },
+    },
+    entry(launcher),
+  );
+  assert.deepEqual(result, { status: "unchanged" });
 });
 
 test("returns conflict when browser-tool points at a different program", () => {

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 An [MCP](https://modelcontextprotocol.io) server for VS Code that lets AI agents (Claude Code,
-Copilot, or any MCP client) open any URL in a browser and interact with it.
+Copilot, Cursor, Pi, Codex, Orca, or any MCP client) open any URL in a browser and interact with it.
 
 - **Headless browser** — all automated actions (navigate, click, type, select, read, evaluate JS,
   screenshot) run on a headless Playwright Chromium ("the twin"), because webviews cannot script
@@ -22,11 +22,29 @@ Copilot, or any MCP client) open any URL in a browser and interact with it.
 Install the **MCP Server: Browser** extension from the VS Code Marketplace. On startup it
 registers the `browser-tool` MCP server with VS Code (1.104 or newer).
 
-Claude Code keeps its own MCP list. The first time the extension starts, it offers to add
-`browser-tool` there. You can do the same later from the Command Palette:
-**Browser Tool: Add browser-tool to Claude Code**. That writes your user config
-(`~/.claude.json`) and needs Node.js 20 or newer on `PATH`. Start a new Claude Code chat
-afterward. A project-local server with the same name takes precedence over this user entry.
+Claude Code, Pi, Codex, Cursor, GitHub Copilot CLI, Gemini CLI, and Windsurf keep their
+own MCP lists. The first time the extension starts, it offers to add `browser-tool` to
+whichever of those apps are installed. You can do the same later from the Command Palette:
+**Browser Tool: Add browser-tool to coding agents**. That writes each app's user config
+so `browser-tool` runs `node ~/.mcp-server-browser/launch.js`. The launcher reads
+`~/.mcp-server-browser/current.json` and loads this install's `dist/server.js`. Each
+startup refreshes that pointer, so an extension upgrade does not leave those apps on a
+deleted version folder. Node.js 20 or newer must be on `PATH`. Start a new chat afterward.
+A project-local server with the same name takes precedence over the user entry.
+
+| App | User config written |
+|---|---|
+| Claude Code | `~/.claude.json` |
+| Pi | `~/.pi/agent/mcp.json` (or `$PI_CODING_AGENT_DIR/mcp.json`) |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) |
+| Cursor | `~/.cursor/mcp.json` |
+| GitHub Copilot CLI | `~/.copilot/mcp-config.json` (or `$COPILOT_HOME/mcp-config.json`) |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+
+Cursor does not use VS Code's MCP provider API. In Cursor the extension also registers
+`browser-tool` for the current window. Orca reads the agent configs above; you can also
+paste the same `mcpServers` block in Orca **Settings → MCP servers**.
 
 <details>
 <summary><b>Manual installation / use outside VS Code</b></summary>
@@ -38,6 +56,10 @@ npm install
 npm run build
 # Claude Code (user scope):
 claude mcp add -s user browser-tool -- node /path/to/mcp-server-browser/dist/server.js
+# Pi:
+pi mcp add browser-tool -- node /path/to/mcp-server-browser/dist/server.js
+# Codex:
+codex mcp add browser-tool -- node /path/to/mcp-server-browser/dist/server.js
 ```
 
 or as a raw MCP client config:
@@ -134,6 +156,8 @@ The agent maps that to: `open_url` → `type` username → `type` password → `
 
 MCP Server: Browser does not phone home. It does not send telemetry to Nuanst or to GitHub on its own.
 
+**Browser Tool: Add browser-tool to coding agents**, and the same offer the first time the extension starts, writes one MCP server entry into each chosen app's user config on this machine. The files are listed in [PRIVACY.md](PRIVACY.md). Those writes stay on this machine.
+
 The MCP server talks to VS Code over stdio on this machine. When the browser-tab setting is on, the extension host and that server also talk over a local named pipe. Pages an agent opens make their own requests to those sites. Cookies copied from VS Code's integrated browser into the headless browser stay in that local browser. They are not sent to Nuanst.
 
 **MCP Server: Browser: Report Issue** builds a text draft and opens a GitHub new-issue page with that draft in the Diagnostics field. The command opens that browser URL. It does not upload the draft. Nothing is sent until you submit the issue. You can edit the draft first. The same list is in [PRIVACY.md](PRIVACY.md).
@@ -200,6 +224,9 @@ read `#count`, and screenshot it."*
 | `src/browser.ts` | The headless "twin": one browser/context/page for the session |
 | `src/bridge.ts` | Named-pipe bridge: path + fire-and-forget client used by the MCP server |
 | `src/extension.ts` | Extension host: opens/navigates the integrated browser tab when `browserTool.browserTab` is on |
+| `src/claudeLauncher.ts` | Stable launcher under `~/.mcp-server-browser`, plus the `current.json` pointer |
+| `src/codingAgents.ts` | Detect installed coding agents and write `browser-tool` into their user MCP configs |
+| `src/codexConfig.ts` | Codex `config.toml` edits for the `browser-tool` table |
 | `src/issueReport.ts` | Report Issue draft: versions, window type, browser-tab setting. No `vscode` import |
 | `src/vscode.proposed.browser.d.ts` | Copy of the proposed `browser` API typings (typecheck only) |
 | `scripts/e2e.mjs` | Raw JSON-RPC smoke test over stdio |
